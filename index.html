@@ -10,6 +10,9 @@
 #akLinks input{display:block;box-sizing:border-box;width:100%;margin:8px 0;padding:12px;border-radius:10px;border:1px solid #444;background:#000;color:#fff;font:inherit}
 #akLinks button{border:0;border-radius:18px;padding:9px 18px;background:#fff;color:#000;font:inherit;font-weight:700;margin-right:8px}
 #akLinks a{color:#6ab7ff;font-size:14px}
+#akLinks .akYtBtn{display:block;width:100%;height:48px;margin:12px 0 0;border-radius:24px}
+#akLinks .akYtRow{display:flex;align-items:center;gap:12px;margin-top:12px}#akLinks .akYtRow span{flex:1;overflow-wrap:anywhere}#akLinks .akYtRow small{display:block;color:#aaa}
+#akLinks .akYtRow button{background:transparent;color:#fff;border:1px solid #666;margin:0}
 </style>
 <script>
 /* Link accounts page (links are kept on this phone for now) */
@@ -17,9 +20,78 @@
   var SITES=[["yt","YouTube",/(^|\.)(youtube\.com|youtu\.be)$/],["fb","Facebook",/(^|\.)(facebook\.com|fb\.com)$/],["tt","TikTok",/(^|\.)tiktok\.com$/]];
   function get(){try{return JSON.parse(localStorage.getItem("akLinks"))||{}}catch(e){return{}}}
   function make(t,x){var e=document.createElement(t);if(x)e.textContent=x;return e}
+  var LIVE="https://benjaminfridayojonimi-cpu.github.io/aktube/";
+  var back=null,note="";
+  if(/[?&]yt=1/.test(location.search)){
+    back=new URLSearchParams(location.hash.slice(1));
+    var q=new URLSearchParams(location.search);
+    note=back.get("error_description")||q.get("error_description")||"";
+    q.delete("yt");q.delete("error");q.delete("error_code");q.delete("error_description");
+    history.replaceState(null,"",location.pathname+(String(q)?"?"+q:""));
+  }
+  function client(){return window.akSb&&window.akSb()}
+  function saved(){try{return JSON.parse(localStorage.getItem("akYt"))||{}}catch(e){return{}}}
+  function user(){var c=client();if(!c||!c.auth.getSession)return Promise.resolve(null);return c.auth.getSession().then(function(r){return r.data.session&&r.data.session.user})}
+  function google(){return client().auth.getUserIdentities().then(function(r){if(r.error)throw r.error;return r.data.identities.filter(function(i){return i.provider==="google"})[0]})}
+  function ytCard(box){
+    var body=make("div");box.append(make("b","YouTube"),body);
+    function msg(t){var p=make("p",t);p.style.margin="10px 0 0";body.appendChild(p)}
+    function paint(text){
+      body.textContent="";
+      user().then(function(u){
+        if(!u){msg("Sign in to AKPhone first.");return}
+        return google().then(function(g){
+          body.textContent="";
+          if(!g){
+            var b=make("button","\u25B6 Link YouTube");b.type="button";b.className="akYtBtn";
+            b.onclick=function(){
+              b.disabled=true;
+              var to=location.hostname.endsWith("github.io")?location.origin+location.pathname:LIVE;
+              client().auth.linkIdentity({provider:"google",options:{scopes:"https://www.googleapis.com/auth/youtube.readonly",redirectTo:to+"?app=phone&yt=1",queryParams:{prompt:"consent select_account"},skipBrowserRedirect:true}}).then(function(r){
+                if(r.error||!r.data.url){b.disabled=false;msg(r.error?r.error.message:"Could not start. Try again.");return}
+                location.href=r.data.url;
+              },function(){b.disabled=false;msg("No connection. Try again.")});
+            };
+            body.appendChild(b);msg("View only. AKPhone cannot post or delete anything.");
+          }else{
+            var c=saved(),row=make("div"),who=make("span",(c.uid===u.id&&c.name)||(g.identity_data&&g.identity_data.email)||"Google account"),x=make("button","Unlink");
+            row.className="akYtRow";x.type="button";
+            var small=make("small","\u2713 Linked");who.appendChild(small);
+            x.onclick=function(){
+              x.disabled=true;
+              client().auth.unlinkIdentity(g).then(function(r){
+                if(r.error){x.disabled=false;msg(r.error.message);return}
+                localStorage.removeItem("akYt");paint();
+              });
+            };
+            row.append(who,x);body.appendChild(row);
+          }
+          if(text)msg(text);
+        });
+      }).catch(function(){body.textContent="";msg("Could not check YouTube. Check your data and try again.")});
+    }
+    paint(note);note="";
+    function again(){if(!box.isConnected){document.removeEventListener("visibilitychange",again);return}if(!document.hidden)paint()}
+    document.addEventListener("visibilitychange",again);
+  }
+  window.addEventListener("load",function(){
+    if(!back)return;
+    var token=back.get("provider_token");
+    user().then(function(u){
+      if(!u){alert(note||"Done. Go back to the AKPhone app.");return}
+      if(!token){open();return}
+      return fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+token}}).then(function(r){return r.json()}).then(function(j){
+        var c=j.items&&j.items[0];
+        if(c)localStorage.setItem("akYt",JSON.stringify({uid:u.id,id:c.id,name:c.snippet.title}));
+        else note="Linked, but no YouTube channel was found.";
+      }).catch(function(){}).then(open);
+    });
+  });
   function open(){
-    var d=get(),w=make("div");w.id="akLinks";w.append(make("h2","Link accounts"),make("p","Paste your page address. It is saved on this phone only and is not yet checked with YouTube, Facebook or TikTok."));
+    if(document.getElementById("akLinks"))return;
+    var d=get(),w=make("div");w.id="akLinks";w.append(make("h2","Link accounts"),make("p","Link YouTube with Google. Facebook and TikTok addresses are saved on this phone only."));
     SITES.forEach(function(x){
+      if(x[0]==="yt"){var yb=make("section");w.appendChild(yb);ytCard(yb);return}
       var box=make("section"),i=make("input"),ok=make("button","Save"),rm=make("button","Remove"),a=make("a","Open my page"),msg=make("p");
       i.type="url";i.placeholder=x[1]+" page address";i.value=d[x[0]]||"";a.target="_blank";a.rel="noopener";msg.style.margin="8px 0 0";
       function paint(){var v=get()[x[0]];a.hidden=rm.hidden=!v;if(v)a.href=v}
@@ -2533,6 +2605,7 @@ var SUPABASE_KEY = "sb_publishable_fn5uAj857aZ4A5upFJP1kg_SDBNTyT-";
   try { if (SUPABASE_URL && SUPABASE_KEY && window.supabase) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { detectSessionInUrl: false } }); } catch (e) {}
   /* ---------- PREVIEW MODE: used only while the keys above are empty. Several accounts can live on this one device. Nothing leaves it. ---------- */
   var PREVIEW = !SUPABASE_URL && !SUPABASE_KEY;
+  window.akSb = function () { return sb; };
   /* ---------- OFFLINE MODE: opens when login cannot reach the server. Nothing is sent, only downloaded videos play. ---------- */
   var OFFLINE = false, OFFMSG = [], LASTP = "ak_last_profile", LASTPW = "", LASTMAIL = "";
   function offlineBackend() {
