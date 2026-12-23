@@ -61,7 +61,7 @@
               x.disabled=true;
               client().auth.unlinkIdentity(g).then(function(r){
                 if(r.error){x.disabled=false;msg(r.error.message);return}
-                localStorage.removeItem("akYt");paint();
+                localStorage.removeItem("akYt");localStorage.removeItem("akYtTok");localStorage.removeItem("akYtVids");paint();
               });
             };
             row.append(who,x);body.appendChild(row);
@@ -80,6 +80,7 @@
     user().then(function(u){
       if(!u){alert(note||"Done. Go back to the AKPhone app.");return}
       if(!token){open();return}
+      try{localStorage.setItem("akYtTok",JSON.stringify({uid:u.id,t:token,exp:Date.now()+3500000}))}catch(e){}
       return fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+token}}).then(function(r){return r.json()}).then(function(j){
         if(j.error&&j.error.code===403&&/scope|insufficient/i.test(j.error.message)){
           note="Please tick the YouTube box and try again.";
@@ -2500,7 +2501,7 @@ html[data-theme=light] #akad{--b:#f4f7f5;--c:#fff;--t:#14241c;--l:#cfded5;--m:#5
       <div id="progress"><div class="two" style="align-items:center"><b>Weekly progress</b><button id="closeProgress" aria-label="Close weekly progress">✕</button></div><p class="meta left">Complete these steps this week to grow.</p>
         <button class="item" id="goFollow"><span>👥</span><div class="info"><b>Get 3 new followers</b><small id="folProg">0/3 followers</small></div>›</button>
         <button class="item" id="goPosts"><span>📝</span><div class="info"><b>Create 5 new public posts</b><small id="weekPosts"></small></div>›</button></div>
-      <div class="ptabs" id="ptabs"><button data-p="posts" aria-selected="true">Posts</button><button data-p="about" aria-selected="false">About</button><button data-p="reels" aria-selected="false">Reels</button><button data-p="photos" aria-selected="false">Photos</button></div>
+      <div class="ptabs" id="ptabs"><button data-p="posts" aria-selected="true">Posts</button><button data-p="about" aria-selected="false">About</button><button data-p="reels" aria-selected="false">Reels</button><button data-p="photos" aria-selected="false">Photos</button><button data-p="yt" aria-selected="false">YouTube</button></div>
       <div id="pBody"></div>
     </div>
   </div></div>
@@ -3195,7 +3196,7 @@ var SUPABASE_KEY = "sb_publishable_fn5uAj857aZ4A5upFJP1kg_SDBNTyT-";
       $("bigAv").replaceChildren(avatar(me, true)); $("note").textContent = meta.note || "Share a note...";
       var week = list.filter(function (p) { return p.vis === "public" && Date.now() - p.id < 7 * 864e5; }).length;
       var oldL = document.getElementById("myLinks"); if (oldL) oldL.remove(); var rl = linksRow(meta.links); if (rl) { rl.id = "myLinks"; $("note").after(rl); } $("progress").hidden = meta.noProgress; updDlCount(); $("weekPosts").textContent = Math.min(week, 5) + "/5 complete";
-      section($("pBody"), ptab, list, me, true);
+      if (ptab === "yt" && window.akYtTab) window.akYtTab($("pBody"), me.id); else section($("pBody"), ptab, list, me, true);
     });
   }
   var ptab = "posts";
@@ -9506,5 +9507,87 @@ html body :is(.sheet,#room) header :is(h2,h3,b,span,small,button):not(#_a):not(#
 .lbx .akbar button{border:0;border-radius:20px;padding:10px 18px;background:rgba(0,0,0,.65);color:#fff;font:inherit;font-weight:700}
 .lbx .akbar button.on{background:#444}
 </style>
+<style>
+#s-akprofile #ptabs{grid-template-columns:repeat(5,1fr)!important}
+#s-akprofile #ptabs button{font-size:13px}
+#akYtTab{color:var(--txt);padding-bottom:20px}
+#akYtTab p{color:var(--mut);font-size:13px;margin:10px 0}
+#akYtTab button,#akYtTab a.go{display:block;box-sizing:border-box;width:100%;min-height:46px;margin-top:10px;padding:12px;border:0;border-radius:12px;background:var(--soft);color:var(--txt);font:inherit;font-weight:700;text-align:center;text-decoration:none}
+#akYtTab button.v{display:flex;gap:12px;background:none;padding:0;text-align:left}
+#akYtTab button.v img{width:140px;height:80px;object-fit:cover;border-radius:10px;flex:none}
+#akYtTab button.v small{display:block;color:var(--mut);font-weight:400;margin-top:6px}
+#akYtTab iframe{width:100%;aspect-ratio:16/9;min-height:200px;border:0;background:#000}
+</style>
+<script>
+/* My YouTube videos tab (own profile only) */
+(function(){
+  var root,busy=false;
+  function read(k,uid){try{var v=JSON.parse(localStorage.getItem(k));return v&&v.uid===uid?v:null}catch(e){return null}}
+  function mk(t,x,c){var e=document.createElement(t);if(x)e.textContent=x;if(c)e.className=c;return e}
+  function btn(t,fn){var b=mk("button",t);b.type="button";b.onclick=fn;return b}
+  function meta(v){return Number(v.views||0).toLocaleString()+" views \u00b7 "+new Date(v.date).toLocaleDateString()+(v.privacy==="public"?"":" \u00b7 "+v.privacy)}
+  function api(path,tok){return fetch("https://www.googleapis.com/youtube/v3/"+path,{headers:{Authorization:"Bearer "+tok}}).then(function(r){return r.json()}).then(function(j){if(j.error)throw j.error;return j})}
+  function relink(){
+    var c=window.akSb&&window.akSb();if(!c){alert("Sign in first.");return}
+    var to=location.hostname.endsWith("github.io")?location.origin+location.pathname:"https://benjaminfridayojonimi-cpu.github.io/aktube/";
+    c.auth.getUserIdentities().then(function(r){
+      if(r.error)throw r.error;
+      var g=r.data.identities.filter(function(i){return i.provider==="google"})[0];
+      return g?c.auth.unlinkIdentity(g).then(function(x){if(x.error)throw x.error}):null;
+    }).then(function(){
+      return c.auth.linkIdentity({provider:"google",options:{scopes:"https://www.googleapis.com/auth/youtube.readonly",redirectTo:to+"?app=phone&yt=1",queryParams:{prompt:"consent select_account"},skipBrowserRedirect:true}});
+    }).then(function(r){if(r.error)throw r.error;location.href=r.data.url}).catch(function(e){alert((e&&e.message)||"Could not link. Try again.")});
+  }
+  function load(tok,uid){
+    return api("channels?part=contentDetails&mine=true",tok).then(function(j){
+      if(!j.items||!j.items[0])return [];
+      return api("playlistItems?part=contentDetails&maxResults=50&playlistId="+j.items[0].contentDetails.relatedPlaylists.uploads,tok).then(function(p){
+        var ids=(p.items||[]).map(function(i){return i.contentDetails.videoId});
+        if(!ids.length)return [];
+        return api("videos?part=snippet,status,statistics&id="+ids.join(","),tok).then(function(d){
+          return d.items.map(function(v){return{id:v.id,title:v.snippet.title,date:v.snippet.publishedAt,pic:(v.snippet.thumbnails.medium||v.snippet.thumbnails.default||{}).url,views:v.statistics&&v.statistics.viewCount,privacy:v.status.privacyStatus}});
+        });
+      });
+    }).then(function(list){localStorage.setItem("akYtVids",JSON.stringify({uid:uid,list:list}));return list});
+  }
+  function list(uid,note){
+    root.textContent="";
+    var saved=read("akYtVids",uid);
+    root.appendChild(mk("p","\uD83D\uDD12 Only you can see this tab"));
+    if(note)root.appendChild(mk("p",note));
+    (saved?saved.list:[]).forEach(function(v){
+      var b=btn("",function(){play(v,uid)});b.className="v";
+      var i=mk("img");i.src=v.pic||"";i.alt="";
+      var t=mk("span",v.title);t.appendChild(mk("small",meta(v)));
+      b.append(i,t);root.appendChild(b);
+    });
+    if(saved&&!saved.list.length)root.appendChild(mk("p","No videos on your channel yet."));
+    root.appendChild(btn("\u21BB Refresh my videos",function(){refresh(uid)}));
+  }
+  function play(v,uid){
+    root.textContent="";
+    var f=mk("iframe");f.referrerPolicy="strict-origin-when-cross-origin";f.allow="autoplay; encrypted-media; fullscreen";f.allowFullscreen=true;f.title=v.title;
+    f.src="https://www.youtube.com/embed/"+encodeURIComponent(v.id)+"?playsinline=1";
+    var a=mk("a","Open on YouTube","go");a.href="https://www.youtube.com/watch?v="+encodeURIComponent(v.id);a.target="_blank";a.rel="noopener";
+    root.append(btn("\u2190 Back",function(){list(uid)}),f,mk("b",v.title),mk("p",meta(v)),a);
+  }
+  function refresh(uid){
+    if(busy)return;
+    var k=read("akYtTok",uid);
+    if(!k||k.exp<Date.now()){ask(uid);return}
+    busy=true;list(uid,"Loading your videos\u2026");
+    load(k.t,uid).then(function(){busy=false;list(uid)},function(e){
+      busy=false;
+      if(e&&e.code===401){localStorage.removeItem("akYtTok");ask(uid)}else list(uid,(e&&e.message)||"Could not load. Check your data and try again.");
+    });
+  }
+  function ask(uid){list(uid,"Google access has expired or is not linked yet.");root.appendChild(btn("\u25B6 Link YouTube",relink))}
+  window.akYtTab=function(box,uid){
+    if(root&&box.firstChild===root&&root.dataset.uid===uid)return;
+    root=mk("div");root.id="akYtTab";root.dataset.uid=uid;box.textContent="";box.appendChild(root);
+    if(read("akYtVids",uid))list(uid);else refresh(uid);
+  };
+})();
+</script>
 </body>
 </html>
