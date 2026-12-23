@@ -3655,6 +3655,27 @@ var SUPABASE_KEY = "sb_publishable_fn5uAj857aZ4A5upFJP1kg_SDBNTyT-";
     if (p.commentsOn === false) cl.textContent = "Comments are turned off."; else if (c1) { cl.append(el("i", "ytCa", cnm.charAt(0).toUpperCase()), el("span", null, c1.text)); } else cl.textContent = "Add a comment…";
     cm.appendChild(cl);
     cm.onclick = function () { openPost(p); }; info.appendChild(cm); box.appendChild(info);
+    /* player labels: shown and hidden together with the play controls */
+    setTimeout(function () {
+      var ov = top.querySelector(".wov"); if (!ov) return;
+      function b(cls, label, text, fn) { var x = btn("akB " + cls, text, function (e) { e.stopPropagation(); ov.classList.add("show"); fn(x); }); x.setAttribute("aria-label", label); return x; }
+      function clock(n) { n = Math.floor(n || 0); return Math.floor(n / 60) + ":" + ("0" + (n % 60)).slice(-2); }
+      var head = el("div", "akO akTop"), who = el("div", "akWho"), face = avatar(a, true); face.classList.add("ytAv");
+      who.append(el("b", null, p.text || p.desc || "Video"), el("small", null, a.full_name || uname));
+      var spk = b("", "Sound", "\uD83D\uDD07", function () { v.muted = !v.muted; }), spkShow = function () { spk.style.opacity = v.muted ? "1" : ".5"; spk.setAttribute("aria-pressed", v.muted ? "true" : "false"); };
+      v.addEventListener("volumechange", spkShow); spkShow(); head.append(face, who, spk);
+      var time = el("span", "akO akTime", "0:00"), logo = el("span", "akO akLogo"); logo.append(el("i", null, "AK"), "AKPhone");
+      v.addEventListener("timeupdate", function () { time.textContent = clock(v.currentTime) + (isFinite(v.duration) ? " / " + clock(v.duration) : ""); });
+      ov.append(head, time, logo,
+        b("akFull", "Full screen", "\u26F6", function () { if (document.fullscreenElement) document.exitFullscreen(); else if (top.requestFullscreen) top.requestFullscreen().catch(function () {}); else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); }),
+        b("akShare", "Share", "\u2197", function () {
+          var t = p.text || p.desc || "Watch this on AKPhone";
+          function copy() { if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { toast("Text copied."); }, function () { toast("Sharing is not available here."); }); else toast("Sharing is not available here."); }
+          if (navigator.share) navigator.share({ title: "AKPhone", text: t }).catch(function (e) { if (!e || e.name !== "AbortError") copy(); }); else copy();
+        }),
+        b("akSave", "Save video", "\u2913", function () { downloadVideo(p, i); }));
+      ov.classList.add("show"); setTimeout(function () { if (!v.paused) ov.classList.remove("show"); }, 3000);
+    }, 0);
     var rel = el("div", "ytRel");
     box.append(el("h3", "akWMore", "More videos"), rel);
     load().then(function (d) {
@@ -3730,6 +3751,17 @@ var SUPABASE_KEY = "sb_publishable_fn5uAj857aZ4A5upFJP1kg_SDBNTyT-";
         }
         var n = p.views || 0;
         info.querySelector("small").textContent = (title ? a.full_name + " · " : "") + n + (n === 1 ? " view" : " views") + " · " + ago(p.at || p.id);
+      }
+      if (p.files.some(isVideo)) {
+        h.classList.add("akVH");
+        if (p.by && p.by !== me.id) {
+          var fs = btn("akFSub", "Subscribe", function () {
+            if (PREVIEW || OFFLINE) return; fs.disabled = true;
+            sb.rpc("toggle_follow", { p_uid: p.by }).then(must).then(function (x) { if (x) followIds[p.by] = 1; else delete followIds[p.by]; akSubPaint(); loadFollowing(); }).catch(oops).then(function () { fs.disabled = false; });
+          });
+          fs.setAttribute("data-sub", p.by); fs.textContent = followIds[p.by] ? "Subscribed" : "Subscribe"; fs.classList.toggle("on", !!followIds[p.by]); h.appendChild(fs);
+        }
+        h.appendChild(more);
       }
       c.appendChild(el("div", "vsep")); return c;
     }
@@ -3808,11 +3840,14 @@ var SUPABASE_KEY = "sb_publishable_fn5uAj857aZ4A5upFJP1kg_SDBNTyT-";
     return n ? row : null;
   }
   function metaKey(uid) { return !uid || uid === "me" ? "meta" : "meta:" + uid; }
+  function akSubPaint() {
+    [].forEach.call(document.querySelectorAll(".akFSub[data-sub]"), function (b) { var on = !!followIds[b.getAttribute("data-sub")]; b.textContent = on ? "Subscribed" : "Subscribe"; b.classList.toggle("on", on); });
+  }
   function loadFollowing() {
     if (!me || PREVIEW || OFFLINE || !sb) return;
     sb.from("follows").select("following").eq("follower", me.id).limit(5000).then(must).then(function (rows) {
       var m = {}; (rows || []).forEach(function (r) { m[r.following] = 1; });
-      var sig = Object.keys(m).sort().join(","); if (sig === folSig) return; folSig = sig; followIds = m; if (feedTab === "following") drawFeed();
+      var sig = Object.keys(m).sort().join(","); if (sig === folSig) return; folSig = sig; followIds = m; akSubPaint(); if (feedTab === "following") drawFeed();
     }).catch(function () {});
   }
   function drawFeed() {
@@ -9724,6 +9759,14 @@ html body :is(.sheet,#room) header :is(h2,h3,b,span,small,button):not(#_a):not(#
 #s-watch .akWActs{display:flex;gap:8px;margin-bottom:6px}#s-watch .akWActs button{flex:1;min-height:44px;border:0;border-radius:22px;background:rgba(128,128,128,.25);color:inherit;font:inherit;font-weight:700}
 #s-watch .akWActs button.on{background:#888;color:#fff}
 #s-watch h3.akWMore{font-size:16px;margin:8px 0 12px;color:inherit!important;text-transform:none;letter-spacing:0}.akWIn{display:flex;align-items:center;justify-content:center;background:rgba(128,128,128,.3);font-weight:700}
+#s-watch .wov .akO{position:absolute;color:#fff;transition:opacity .2s;pointer-events:none;text-shadow:0 1px 3px #000}#s-watch .wov:not(.show) .akO{opacity:0}
+#s-watch .wov .akTop{left:10px;right:4px;top:6px;display:flex;align-items:center;gap:10px}#s-watch .wov.show .akTop button{pointer-events:auto}
+#s-watch .wov .akWho{flex:1;min-width:0;text-align:left}#s-watch .wov .akWho b,#s-watch .wov .akWho small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
+#s-watch .wov button.akB{flex:none;width:44px;height:44px;background:none;font-size:20px;color:#fff}
+#s-watch .wov .akTime{left:12px;bottom:58px;font-size:12px}#s-watch .wov button.akFull{position:absolute;right:6px;bottom:48px}
+#s-watch .wov button.akShare{position:absolute;left:8px;bottom:4px}#s-watch .wov button.akSave{position:absolute;left:58px;bottom:4px}
+#s-watch .wov .akLogo{right:12px;bottom:16px;display:flex;align-items:center;gap:6px;font-weight:800;font-size:16px}#s-watch .wov .akLogo i{font-style:normal;font-size:12px;background:#1e90ff;border-radius:6px;padding:2px 7px}
+#s-watch .ytTop:has(.wov.show) .vprog{bottom:51px;left:12px;right:12px}
 #akYtFeed article{margin:0 -14px 14px;color:var(--txt)}
 #akYtFeed .pl{position:relative;width:100%;aspect-ratio:16/9;min-height:200px;background:#000;border:0;padding:0;display:block}
 #akYtFeed img,#akYtFeed iframe{width:100%;height:100%;object-fit:cover;border:0;display:block;position:absolute;inset:0}
@@ -9739,6 +9782,13 @@ html body :is(.sheet,#room) header :is(h2,h3,b,span,small,button):not(#_a):not(#
 #akYtWatch .th{display:block;position:relative;aspect-ratio:16/9;background:#000;overflow:hidden}#akYtWatch .th>*{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 #akYtWatch .ln{display:flex;gap:12px;align-items:center;padding:10px 12px}#akYtWatch .ln b,#akYtWatch .ln small{display:block}#akYtWatch .ln small{color:var(--mut)}
 #akYtWatch h2{font-size:18px;margin:12px 12px 4px}#akYtWatch>small{display:block;margin:0 12px;color:var(--mut)}
+#akYtWatch .akYtDots{flex:none;width:44px;height:44px;border:0;border-radius:22px;background:var(--soft);color:var(--txt);font:inherit;font-size:20px;font-weight:900}
+#akYtWatch .akYtMenu{margin:0 12px 10px;background:var(--soft);border-radius:12px}#akYtWatch .akYtMenu[hidden]{display:none}
+#akYtWatch .akYtMenu>*{display:block;box-sizing:border-box;width:100%;min-height:46px;padding:13px 14px;border:0;background:none;color:var(--txt)!important;font:inherit;font-weight:700;text-align:left;text-decoration:none}
+html body article.post .phead.akVH .info{flex:1 1 0;min-width:0}
+html body article.post .phead .akFSub{flex:none;min-height:40px;padding:0 14px;border:0;border-radius:20px;background:var(--txt);color:var(--bg);font:inherit;font-size:13px;font-weight:700}
+html body article.post .phead .akFSub.on{background:var(--soft);color:var(--txt)}
+html body article.post .phead.akVH .dots{flex:none;min-width:40px;min-height:44px;border:0;background:none}
 #akYtWatch .ch{display:flex;align-items:center;gap:12px;padding:14px 12px 10px}#akYtWatch .ch b{flex:1;min-width:0}
 #akYtWatch .sub{min-height:40px;padding:0 18px;border:0;border-radius:20px;background:var(--txt);color:var(--bg);font:inherit;font-weight:700}
 </style>
@@ -9801,7 +9851,19 @@ html body :is(.sheet,#room) header :is(h2,h3,b,span,small,button):not(#_a):not(#
       var act=window.akYtActions(v.id,v.uid===me),sub=act.firstChild.children[2];
       if(sub){sub.className="sub";ch.appendChild(sub)}
       w.appendChild(act);
+      var fb=mk("button","Full screen");fb.type="button";
+      fb.onclick=function(){var go=f.requestFullscreen||f.webkitRequestFullscreen,no=function(){alert("Use the full screen button inside the video.")};if(!go)return no();var r=go.call(f);if(r&&r.catch)r.catch(no)};
+      act.firstChild.appendChild(fb);
     }
+    var link="https://www.youtube.com/watch?v="+encodeURIComponent(v.id);
+    var dots=mk("button","\u22EE","akYtDots"),menu=mk("div",null,"akYtMenu");dots.type="button";dots.setAttribute("aria-label","More options");menu.hidden=true;
+    dots.onclick=function(){menu.hidden=!menu.hidden};
+    var sh=mk("button","Share");sh.type="button";sh.onclick=function(){
+      function copy(){if(navigator.clipboard)navigator.clipboard.writeText(link).then(function(){alert("Link copied.")},function(){prompt("Copy this link",link)});else prompt("Copy this link",link)}
+      if(navigator.share)navigator.share({title:v.title,url:link}).catch(function(e){if(!e||e.name!=="AbortError")copy()});else copy();
+    };
+    var op=mk("a","Open on YouTube");op.href=link;op.target="_blank";op.rel="noopener";
+    menu.append(sh,op);ch.appendChild(dots);w.appendChild(menu);if(window.akYtActions)w.insertBefore(menu,act);
     var rel=mk("div",null,"rel");w.appendChild(rel);
     document.body.appendChild(w);if(!old)history.pushState({ak:"ytwatch"},"");auto();more(rel,v);
   }
@@ -9866,5 +9928,28 @@ html body :is(.sheet,#room) header :is(h2,h3,b,span,small,button):not(#_a):not(#
   },1000);
 })();
 </script>
+<style>
+html body #s-watch .ytTop:fullscreen{width:100vw!important;height:100vh!important;max-height:none!important;margin:0!important;aspect-ratio:auto!important;background:#000!important}
+html body #s-watch .ytTop:fullscreen video.ytV{object-fit:contain!important;background:#000!important}
+html body #s-watch .ytTop #akRotate{position:absolute;right:12px;top:64px;z-index:20;min-height:44px;padding:0 14px;border:0;border-radius:22px;background:rgba(0,0,0,.6);color:#fff;font:inherit;font-weight:700}
+</style>
+<script>
+/* Video full screen turns sideways; Rotate switches it back */
+document.addEventListener("fullscreenchange",function(){
+  var e=document.fullscreenElement,o=screen.orientation;if(!o)return;
+  var old=document.getElementById("akRotate");if(old)old.remove();
+  if(!e){try{o.unlock()}catch(x){}return}
+  if(!e.closest("#s-watch,#akYtWatch,#akYtTab"))return;
+  if(!o.lock)return;
+  var side=true;o.lock("landscape").catch(function(){});
+  if(e.matches("video,iframe"))return;
+  var b=document.createElement("button");b.id="akRotate";b.type="button";b.textContent="\u27F3 Rotate";
+  b.onclick=function(ev){ev.stopPropagation();side=!side;o.lock(side?"landscape":"portrait").catch(function(){})};
+  e.appendChild(b);
+});
+</script>
+<style>/* black buttons and Comments box */
+html:not([data-theme=light]) body :is(#s-watch .akWActs button:not(.on),#s-watch .ytCm,#akYtWatch .akYtAct button:not(.sub)):not(#_a):not(#_b):not(#_c):not(#_d):not(#_e):not(#_f):not(#_g):not(#_h):not(#_i):not(#_j):not(#_k):not(#_l):not(#_m):not(#_n):not(#_o):not(#_p):not(#_q):not(#_r):not(#_s):not(#_t):not(#_u):not(#_v):not(#_w):not(#_x):not(#_y):not(#_z){background:#000!important;color:#fff!important;border:1px solid #333!important}
+</style>
 </body>
 </html>
