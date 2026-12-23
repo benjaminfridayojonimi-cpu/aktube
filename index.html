@@ -81,6 +81,10 @@
       if(!u){alert(note||"Done. Go back to the AKPhone app.");return}
       if(!token){open();return}
       return fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",{headers:{Authorization:"Bearer "+token}}).then(function(r){return r.json()}).then(function(j){
+        if(j.error&&j.error.code===403&&/scope|insufficient/i.test(j.error.message)){
+          note="Please tick the YouTube box and try again.";
+          return google().then(function(g){return g&&client().auth.unlinkIdentity(g)});
+        }
         var c=j.items&&j.items[0];
         if(c)localStorage.setItem("akYt",JSON.stringify({uid:u.id,id:c.id,name:c.snippet.title}));
         else note="Linked, but no YouTube channel was found.";
